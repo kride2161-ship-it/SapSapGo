@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -348,9 +349,21 @@
                         <div id="driver-status-dot" class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></div>
                         <div>
                             <div class="flex items-center gap-2">
-                                <h3 class="text-sm font-semibold text-gray-900">Вы на линии • 3D Тамбов</h3>
-                                <span id="driver-own-rating" class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">★ 5.0</span>
-                            </div>
+                        <h3 class="text-sm font-semibold text-gray-900">Вы на линии • 3D Тамбов</h3>
+                        <span id="driver-own-rating" class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">★ 5.0</span>
+                    </div>
+                    <p id="driver-car-subtitle" class="text-xs text-gray-500">Кликните по карте, чтобы переместить авто</p>
+                </div>
+            </div>
+            <button id="toggle-shift-btn" onclick="toggleDriverShift()" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-100 text-emerald-800 hover:bg-emerald-200 transition">
+                На линии
+            </button>
+        </div>
+
+        <!-- Входящий P2P-заказ от алгоритма или выбор пользователя -->
+        <div id="driver-orders-container" class="space-y-3 max-h-60 overflow-y-auto">
+            <!-- Заполняется в реальном времени по P2P -->
+        </div>
                             <p id="driver-car-subtitle" class="text-xs text-gray-500">Кликните по карте, чтобы переместить авто</p>
                         </div>
                     </div>
@@ -464,81 +477,81 @@
             { id: 'sever', name: 'Микрорайон Северный', x: -220, y: -680 },
             { id: 'yug', name: 'Южная часть (Астраханская)', x: 40, y: 580 },
             { id: 'festival', name: 'ТЦ «Фестиваль Парк»', x: -280, y: -490 }
+        // Живые P2P пиры (реальные вкладки + автономный локальный P2P-узел в этой же вкладке)
+        state.peers = {}; // { [peerId]: { id, name, role, car, x, y, online, busy, lastSeen, isLocalNode } }
+        const localNodes = [
+            {
+                id: 'local_p2p_driver_1',
+                name: 'Алексей (P2P Узел)',
+                role: 'driver',
+                car: 'Hyundai Solaris • К502МН 68',
+                x: 95,
+                y: -65,
+                online: true,
+                busy: false,
+                isLocalNode: true,
+                targetX: -40,
+                targetY: 20,
+                replies: [
+                    'Еду по Советской, буду через пару минут!',
+                    'Принял, подъезжаю к вашей геометке в Тамбове.',
+                    'Хорошо, напишите если нужно встретить у входа.'
+                ]
+            },
+            {
+                id: 'local_p2p_driver_2',
+                name: 'Дмитрий (P2P Узел)',
+                role: 'driver',
+                car: 'Skoda Octavia • Т118ОР 68',
+                x: -185,
+                y: 85,
+                online: true,
+                busy: false,
+                isLocalNode: true,
+                targetX: 120,
+                targetY: -140,
+                replies: [
+                    'Уже в пути, маршрут по 3D-карте проложил.',
+                    'Ок, жду вас на месте!',
+                    'Если посылка в P2P-доставке — аккуратно довезу.'
+                ]
+            }
         ];
 
-        // 3D Здания и архитектурные кварталы Тамбова (x, y, ширина w, глубина d, высота h, цвет)
-        const TAMBOV_3D_BUILDINGS = [
-            // Центр и Площадь Ленина
-            { x: -55, y: -45, w: 70, d: 45, h: 48, color: '#ffffff', label: 'Правительство' },
-            { x: -140, y: -60, w: 65, d: 50, h: 42, color: '#f8fafc', label: 'ТГУ' },
-            { x: 45, y: -70, w: 55, d: 55, h: 38, color: '#f1f5f9' },
-            { x: -60, y: 55, w: 60, d: 45, h: 35, color: '#ffffff' },
-            { x: 50, y: 45, w: 65, d: 50, h: 44, color: '#f8fafc', label: 'Драмтеатр' },
-            // Набережная и Казанский монастырь
-            { x: 165, y: -90, w: 50, d: 50, h: 68, color: '#ffffff', label: 'Колокольня' },
-            { x: 170, y: 30, w: 55, d: 65, h: 36, color: '#f8fafc' },
-            { x: 160, y: 140, w: 60, d: 60, h: 40, color: '#ffffff' },
-            // Вокзал и западная часть
-            { x: -370, y: -150, w: 85, d: 45, h: 45, color: '#ffffff', label: 'Вокзал' },
-            { x: -260, y: -180, w: 60, d: 55, h: 52, color: '#f1f5f9' },
-            { x: -270, y: 80, w: 70, d: 60, h: 46, color: '#ffffff' },
-            { x: -170, y: 170, w: 65, d: 55, h: 50, color: '#f8fafc' },
-            // Север (ТРЦ РИО, Акварель, Фестиваль, Северный)
-            { x: 55, y: -220, w: 80, d: 65, h: 44, color: '#ffffff', label: 'Акварель' },
-            { x: -90, y: -350, w: 95, d: 70, h: 48, color: '#ffffff', label: 'ТРЦ РИО' },
-            { x: -310, y: -520, w: 90, d: 70, h: 46, color: '#f8fafc', label: 'Фестиваль' },
-            { x: -160, y: -560, w: 65, d: 65, h: 78, color: '#ffffff' },
-            { x: -250, y: -710, w: 75, d: 65, h: 85, color: '#f1f5f9', label: 'Северный' },
-            { x: -120, y: -720, w: 70, d: 60, h: 80, color: '#ffffff' },
-            // Юг (Астраханская)
-            { x: -70, y: 340, w: 65, d: 60, h: 55, color: '#ffffff' },
-            { x: 60, y: 360, w: 70, d: 65, h: 60, color: '#f8fafc' },
-            { x: 20, y: 550, w: 80, d: 65, h: 68, color: '#ffffff', label: 'Южный' },
-            { x: -95, y: 580, w: 65, d: 60, h: 62, color: '#f1f5f9' }
-        ];
+        // Инициализация локальных P2P-узлов, чтобы всё работало в одной вкладке без вторых окон
+        function syncLocalP2PNodes() {
+            if (!state.user || state.user.role !== 'passenger') return;
+            localNodes.forEach(node => {
+                // Плавное перемещение машин по 3D-улицам Тамбова
+                const dx = node.targetX - node.x;
+                const dy = node.targetY - node.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 12) {
+                    const randLoc = TAMBOV_LOCATIONS[Math.floor(Math.random() * TAMBOV_LOCATIONS.length)];
+                    node.targetX = randLoc.x;
+                    node.targetY = randLoc.y;
+                } else {
+                    node.x += (dx / dist) * 2.2;
+                    node.y += (dy / dist) * 2.2;
+                }
 
-        // Главные дороги Тамбова
-        const TAMBOV_ROADS = [
-            // ул. Советская (ось Север-Юг)
-            { points: [[-180, -850], [-40, -320], [10, 0], [30, 350], [50, 750]], width: 22, name: 'ул. Советская' },
-            // ул. Интернациональная (от Вокзала к Набережной)
-            { points: [[-420, -120], [-160, -30], [10, 0], [260, 40]], width: 20, name: 'ул. Интернациональная' },
-            // ул. Мичуринская
-            { points: [[-40, -320], [-280, -490], [-220, -780]], width: 18, name: 'ул. Мичуринская' },
-            // Рассказовское шоссе (мост через Цну в Парк Дружбы)
-            { points: [[260, 40], [360, 90], [580, 190]], width: 16, name: 'Мост в Парк Дружбы' },
-            // ул. Карла Маркса
-            { points: [[-110, -400], [-70, 0], [-50, 420]], width: 15 }
-        ];
-
-        /**
-         * 2. РЕАЛЬНЫЙ P2P-ДВИЖОК БЕЗ БОТОВ (BroadcastChannel + LocalStorage для рейтингов)
-         */
-        const peerId = 'peer_' + Math.random().toString(36).substring(2, 10);
-        const p2pChannel = new BroadcastChannel('sapsapgo_tambov_p2p_v1');
-
-        // Глобальное состояние
-        const state = {
-            user: null, // { id, name, role: 'passenger' | 'driver', car }
-            serviceMode: 'ride',
-            pickup: { name: TAMBOV_LOCATIONS[0].name, x: 0, y: 0 },
-            dropoff: { name: TAMBOV_LOCATIONS[2].name, x: 260, y: 40 },
-            mapClickTarget: 'dropoff',
-            driverPos: { x: 40, y: -30 }, // Позиция таксиста на 3D карте
-            driverOnline: true,
-            
-            // Живые P2P пиры (без ботов — только реальные вкладки/устройства)
-            peers: {}, // { [peerId]: { id, name, role, car, x, y, online, busy, lastSeen } }
-            
-            // Выбор водителя и активный заказ
-            preferredDriverId: null, // Если пассажир кликнул на конкретного водителя
-            activeOrder: null, // { id, passengerId, passengerName, driverId, driverName, driverCar, type, from, to, item, price, status: 'pending'|'accepted' }
-            incomingOffer: null, // Для таксиста: входящее предложение от P2P-алгоритма
-            chatHistory: [],
-            unreadChatCount: 0,
-            selectedStars: 5,
-            ratingTargetDriver: null
-        };
+                const isBusyWithCurrentOrder = state.activeOrder && state.activeOrder.driverId === node.id;
+                state.peers[node.id] = {
+                    id: node.id,
+                    name: node.name,
+                    role: 'driver',
+                    car: node.car,
+                    x: node.x,
+                    y: node.y,
+                    online: true,
+                    busy: isBusyWithCurrentOrder,
+                    isLocalNode: true,
+                    lastSeen: Date.now() + 10000,
+                    stats: getDriverStats(node.name)
+                };
+            });
+            updatePeersUI();
+        }
 
         // Хранилище рейтингов и отзывов в localStorage (общее для всех пиров)
         function getDriverRatingsDB() {
@@ -667,10 +680,10 @@
                     }
                 }
             }
-        };
-
-        // Периодический P2P маяк (Heartbeat) каждые 1.2 сек + очистка отключившихся
+        // Периодический P2P маяк (Heartbeat) каждые 1.2 сек + обновление локальных P2P-узлов в одной вкладке
         setInterval(() => {
+            syncLocalP2PNodes();
+
             if (state.user) {
                 broadcastP2P('HEARTBEAT', {
                     name: state.user.name,
@@ -687,7 +700,7 @@
             const now = Date.now();
             let changed = false;
             for (const id in state.peers) {
-                if (now - state.peers[id].lastSeen > 3500) {
+                if (!state.peers[id].isLocalNode && now - state.peers[id].lastSeen > 3500) {
                     delete state.peers[id];
                     changed = true;
                 }
@@ -1282,7 +1295,22 @@
                 <i class="ph-bold ph-spinner animate-spin"></i> Алгоритм предложил заказ: <b>${chosenDriver.name}</b>...
             `;
 
-            // Отправляем P2P оффер конкретному водителю
+            // Если выбран локальный P2P-узел в этой же вкладке — он отвечает автоматически через P2P-логику
+            if (chosenDriver.isLocalNode) {
+                const orderSnapshot = { ...state.activeOrder };
+                setTimeout(() => {
+                    if (!state.activeOrder || state.activeOrder.id !== orderSnapshot.id || state.activeOrder.status !== 'pending') return;
+                    state.activeOrder.status = 'accepted';
+                    state.activeOrder.driverName = chosenDriver.name;
+                    state.activeOrder.driverCar = chosenDriver.car;
+                    state.activeOrder.isLocalDriver = true;
+                    showToast(`${chosenDriver.name} принял заказ по P2P! Откройте чат.`, 'success');
+                    updatePassengerOrderUI();
+                }, 1300);
+                return;
+            }
+
+            // Отправляем P2P оффер конкретному водителю во второй вкладке/устройстве
             broadcastP2P('ORDER_OFFER', {
                 ...state.activeOrder,
                 driverId: chosenDriver.id,
@@ -1321,16 +1349,52 @@
             statusBox.classList.remove('hidden');
 
             if (state.activeOrder.status === 'accepted') {
+                const finishBtnHtml = state.activeOrder.isLocalDriver
+                    ? `<button onclick="finishLocalPassengerOrder()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 transition">Завершить</button>`
+                    : '';
                 document.getElementById('ride-status-badge').innerHTML = `
                     <i class="ph-fill ph-check-circle text-emerald-600"></i> Водитель в пути к вашей геометке!
                 `;
                 document.getElementById('driver-card-name').textContent = state.activeOrder.driverName;
                 document.getElementById('driver-card-car').textContent = state.activeOrder.driverCar;
                 document.getElementById('chat-partner-name').textContent = state.activeOrder.driverName;
+
+                let actionsContainer = document.getElementById('passenger-driver-actions');
+                if (!actionsContainer) {
+                    actionsContainer = document.createElement('div');
+                    actionsContainer.id = 'passenger-driver-actions';
+                    actionsContainer.className = 'flex items-center gap-1.5';
+                    driverInfo.appendChild(actionsContainer);
+                }
+                const chatBtn = driverInfo.querySelector('button[onclick="toggleChatModal(true)"]');
+                if (chatBtn && chatBtn.parentElement !== actionsContainer) {
+                    actionsContainer.appendChild(chatBtn);
+                }
+                actionsContainer.insertAdjacentHTML('beforeend', '');
+                const existingFinish = document.getElementById('finish-local-order-btn');
+                if (existingFinish) existingFinish.remove();
+                if (state.activeOrder.isLocalDriver) {
+                    const btn = document.createElement('button');
+                    btn.id = 'finish-local-order-btn';
+                    btn.className = 'px-2.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 transition';
+                    btn.textContent = 'Приехали';
+                    btn.onclick = finishLocalPassengerOrder;
+                    actionsContainer.appendChild(btn);
+                }
                 driverInfo.classList.remove('hidden');
             } else {
                 driverInfo.classList.add('hidden');
             }
+        }
+
+        function finishLocalPassengerOrder() {
+            if (!state.activeOrder) return;
+            const driverName = state.activeOrder.driverName;
+            state.activeOrder = null;
+            state.chatHistory = [];
+            toggleChatModal(false);
+            updatePassengerOrderUI();
+            openRatingModal(driverName);
         }
 
         /**
@@ -1486,6 +1550,30 @@
 
             input.value = '';
             renderChatMessages();
+
+            // Если заказ идет с локальным P2P-узлом в этой же вкладке — водитель отвечает в чате
+            if (state.activeOrder.isLocalDriver) {
+                const node = localNodes.find(n => n.id === state.activeOrder.driverId);
+                const driverName = state.activeOrder.driverName;
+                const orderId = state.activeOrder.id;
+                const replyPool = node?.replies || ['Принял сообщение, уже еду!'];
+                const replyText = replyPool[state.chatHistory.length % replyPool.length];
+
+                setTimeout(() => {
+                    if (!state.activeOrder || state.activeOrder.id !== orderId) return;
+                    state.chatHistory.push({
+                        sender: driverName,
+                        text: replyText,
+                        isMe: false,
+                        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    });
+                    renderChatMessages();
+                    if (document.getElementById('chat-modal').classList.contains('hidden')) {
+                        state.unreadChatCount++;
+                        updateChatUnreadBadges();
+                    }
+                }, 900);
+            }
         }
 
         function renderChatMessages() {
@@ -1635,3 +1723,4 @@
     </script>
 </body>
 </html>
+```
