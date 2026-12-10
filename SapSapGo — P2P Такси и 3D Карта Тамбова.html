@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SapSapGo — P2P Такси и 3D Карта Тамбова</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Phosphor Icons для минималистичных иконок -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        /* Настройка шрифта Helvetica Neue Medium и базовых стилей */
+        @layer base {
+            body {
+                font-family: 'Helvetica Neue', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+                font-weight: 500;
+                background-color: #eef2f6;
+                color: #111827;
+                overflow: hidden;
+                user-select: none;
+                -webkit-tap-highlight-color: transparent;
+            }
+        }
+
+        /* Эффект Жидкого Стекла (Liquid Glass) */
+        .liquid-glass {
+            background: rgba(255, 255, 255, 0.76);
+            backdrop-filter: blur(26px) saturate(190%);
+            -webkit-backdrop-filter: blur(26px) saturate(190%);
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            box-shadow: 
+                0 24px 48px -12px rgba(15, 23, 42, 0.1),
+                0 0 1px 1px rgba(255, 255, 255, 0.7) inset,
+                0 -2px 12px rgba(255, 255, 255, 0.6) inset;
+        }
+
+        .liquid-glass-card {
+            background: rgba(255, 255, 255, 0.62);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.8);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+            transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .liquid-glass-card:hover {
+            background: rgba(255, 255, 255, 0.9);
+            transform: translateY(-2px);
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+        }
+
+        .liquid-input {
+            background: rgba(255, 255, 255, 0.7);
+            border: 1px solid rgba(203, 213, 225, 0.7);
+            backdrop-filter: blur(12px);
+            transition: all 0.25s ease;
+        }
+
+        .liquid-input:focus {
+            background: rgba(255, 255, 255, 0.98);
+            border-color: #111827;
+            box-shadow: 0 0 0 4px rgba(17, 24, 39, 0.08);
+            outline: none;
+        }
+
+        /* Встроенный 3D Canvas карты Тамбова */
+        #tambov-3d-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: grab;
+            touch-action: none;
+        }
+        #tambov-3d-canvas:active {
+            cursor: grabbing;
+        }
+
+        /* Анимации появления панелей и жидких сфер */
+        @keyframes float-blob {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(30px, -40px) scale(1.06); }
+            66% { transform: translate(-25px, 25px) scale(0.95); }
+        }
+        .blob {
+            animation: float-blob 14s infinite ease-in-out;
+        }
+
+        @keyframes slide-up-glass {
+            from { opacity: 0; transform: translate(-50%, 24px) scale(0.97); }
+            to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        }
+        .animate-panel {
+            animation: slide-up-glass 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @media (max-width: 639px) {
+            @keyframes slide-up-glass-mobile {
+                from { opacity: 0; transform: translateY(24px) scale(0.97); }
+                to { opacity: 1; transform: translateY(0) scale(1); }
+            }
+            .animate-panel {
+                animation: slide-up-glass-mobile 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            }
+        }
+
+        /* Плавный скроллбар */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.15); border-radius: 10px; }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- ==================== УВЕДОМЛЕНИЯ (TOASTS) ==================== -->
+    <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-md pointer-events-none"></div>
+
+    <!-- ==================== ЭКРАН РЕГИСТРАЦИИ / ВХОДА ==================== -->
+    <div id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-white to-blue-50/70 transition-all duration-500">
+        <div class="blob absolute top-10 left-10 w-72 h-72 bg-blue-200/40 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="blob absolute bottom-10 right-10 w-80 h-80 bg-indigo-200/35 rounded-full blur-3xl pointer-events-none" style="animation-delay: -5s;"></div>
+
+        <div class="liquid-glass relative w-full max-w-md rounded-[34px] p-7 sm:p-9 z-10">
+            <div class="flex flex-col items-center text-center mb-6">
+                <div class="w-16 h-16 rounded-2xl bg-gray-900 text-white flex items-center justify-center shadow-xl mb-4 transition-transform hover:scale-105">
+                    <i class="ph-fill ph-navigation-arrow text-3xl rotate-45"></i>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-gray-900">SapSapGo</h1>
+                <p class="text-xs sm:text-sm text-gray-500 mt-1">Настоящая P2P-сеть такси и доставки • 3D Тамбов</p>
+            </div>
+
+            <!-- Выбор роли -->
+            <div class="mb-5">
+                <label class="block text-[11px] uppercase tracking-wider text-gray-400 mb-2 ml-1">Роль в P2P-сети</label>
+                <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-gray-200/65 backdrop-blur-md">
+                    <button type="button" id="role-btn-passenger" onclick="selectAuthRole('passenger')" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all bg-white text-gray-900 shadow-sm">
+                        <i class="ph-fill ph-user text-lg"></i>
+                        <span>Пассажир</span>
+                    </button>
+                    <button type="button" id="role-btn-driver" onclick="selectAuthRole('driver')" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all text-gray-600 hover:text-gray-900">
+                        <i class="ph-fill ph-taxi text-lg"></i>
+                        <span>Таксист</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Форма -->
+            <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-3.5">
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1 ml-1">Ваше имя</label>
+                    <div class="relative">
+                        <i class="ph ph-identification-card absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+                        <input type="text" id="auth-name" required placeholder="Например: Максим" class="liquid-input w-full pl-11 pr-4 py-3.5 rounded-2xl text-sm text-gray-900 placeholder-gray-400">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1 ml-1">Пароль</label>
+                    <div class="relative">
+                        <i class="ph ph-lock-key absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+                        <input type="password" id="auth-password" required placeholder="••••••••" class="liquid-input w-full pl-11 pr-4 py-3.5 rounded-2xl text-sm text-gray-900 placeholder-gray-400">
+                    </div>
+                </div>
+
+                <div id="driver-car-field" class="hidden">
+                    <label class="block text-xs text-gray-500 mb-1 ml-1">Автомобиль и госномер</label>
+                    <div class="relative">
+                        <i class="ph ph-car-profile absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+                        <input type="text" id="auth-car" placeholder="Kia Rio • А777МР 68" class="liquid-input w-full pl-11 pr-4 py-3.5 rounded-2xl text-sm text-gray-900 placeholder-gray-400">
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full py-4 mt-2 rounded-2xl bg-gray-900 hover:bg-gray-800 active:scale-[0.99] text-white font-medium text-sm shadow-xl shadow-gray-900/15 transition-all flex items-center justify-center gap-2">
+                    <span>Подключиться к P2P Тамбов</span>
+                    <i class="ph-bold ph-arrow-right"></i>
+                </button>
+            </form>
+
+            <!-- Подсказка для тестирования реального P2P -->
+            <div class="mt-5 p-3 rounded-2xl bg-blue-50/70 border border-blue-100 text-[11px] text-gray-600 leading-relaxed">
+                <span class="font-semibold text-gray-900"><i class="ph-fill ph-broadcast text-blue-600"></i> Без ботов:</span> Откройте эту страницу во второй вкладке браузера как <b>Таксист</b> (или <b>Пассажир</b>), чтобы увидеть реальную P2P-связь, живую геопозицию и чат!
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== ОСНОВНОЙ ИНТЕРФЕЙС (3D КАРТА ТАМБОВА) ==================== -->
+    <div id="app-screen" class="relative w-full h-full hidden">
+        
+        <!-- Встроенная 3D-карта Тамбова (HTML5 Canvas) -->
+        <canvas id="tambov-3d-canvas"></canvas>
+
+        <!-- Верхняя плавающая панель -->
+        <header class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
+            <div class="liquid-glass px-4 py-2.5 rounded-full flex items-center gap-3 pointer-events-auto">
+                <div class="w-8 h-8 rounded-full bg-gray-900 text-white flex items-center justify-center">
+                    <i class="ph-fill ph-cube text-base"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-semibold text-sm text-gray-900">SapSapGo</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full bg-gray-900 text-white font-medium">3D Тамбов</span>
+                    </div>
+                    <p id="p2p-peers-status" class="text-[11px] text-gray-500 flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+                        <span>P2P пиров в сети: 0</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Управление 3D камерой и профиль -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button onclick="rotateCamera3D()" title="Повернуть 3D камеру" class="liquid-glass w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-gray-700 hover:text-gray-900 active:scale-95 transition">
+                    <i class="ph ph-compass text-xl"></i>
+                </button>
+                <button onclick="centerCameraOnTambov()" title="Центр Тамбова" class="liquid-glass w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-gray-700 hover:text-gray-900 active:scale-95 transition">
+                    <i class="ph ph-crosshair text-xl"></i>
+                </button>
+                <div class="liquid-glass pl-3 pr-2 py-1.5 rounded-full flex items-center gap-2.5">
+                    <div class="text-right hidden sm:block">
+                        <p id="header-user-name" class="text-xs font-semibold text-gray-900">Пользователь</p>
+                        <p id="header-user-role" class="text-[10px] text-gray-500">Пассажир</p>
+                    </div>
+                    <button onclick="logout()" title="Выйти" class="w-8 h-8 rounded-full bg-gray-900/10 hover:bg-red-500 hover:text-white text-gray-700 flex items-center justify-center transition">
+                        <i class="ph ph-sign-out text-base"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- ==================== ПАНЕЛЬ ПАССАЖИРА ==================== -->
+        <div id="passenger-panel" class="fixed bottom-4 left-4 right-4 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-lg z-20 animate-panel">
+            <div class="liquid-glass rounded-[32px] p-5 sm:p-6">
+                
+                <!-- Переключатель: Такси / P2P Доставка -->
+                <div class="flex items-center justify-between mb-3.5">
+                    <div class="flex gap-1.5 p-1 rounded-2xl bg-gray-200/65">
+                        <button id="mode-ride-btn" onclick="setServiceMode('ride')" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white text-gray-900 shadow-sm transition">
+                            <i class="ph-fill ph-taxi mr-1"></i> Такси
+                        </button>
+                        <button id="mode-delivery-btn" onclick="setServiceMode('delivery')" class="px-3.5 py-1.5 rounded-xl text-xs font-medium text-gray-600 hover:text-gray-900 transition">
+                            <i class="ph-fill ph-package mr-1"></i> P2P Доставка
+                        </button>
+                    </div>
+                    <span class="text-[11px] text-gray-400">Кликните по 3D-карте</span>
+                </div>
+
+                <!-- Блок выбора маршрута -->
+                <div id="booking-inputs" class="space-y-2 mb-3.5">
+                    <div class="flex items-center">
+                        <div class="w-8 h-8 rounded-full bg-blue-500/15 text-blue-600 flex items-center justify-center shrink-0 mr-2.5">
+                            <i class="ph-fill ph-navigation-arrow text-sm"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <span class="text-[10px] uppercase tracking-wider text-gray-400 block">Ваша геометка (Откуда)</span>
+                            <select id="pickup-select" onchange="updatePickupFromSelect()" class="w-full bg-transparent text-sm font-medium text-gray-900 focus:outline-none cursor-pointer truncate"></select>
+                        </div>
+                        <button onclick="setMapClickTarget('pickup')" class="text-xs px-2.5 py-1 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition shrink-0">На 3D карте</button>
+                    </div>
+
+                    <div class="h-px bg-gray-200/70 ml-10"></div>
+
+                    <div class="flex items-center">
+                        <div class="w-8 h-8 rounded-full bg-gray-900/10 text-gray-900 flex items-center justify-center shrink-0 mr-2.5">
+                            <i class="ph-fill ph-flag-checkered text-sm"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <span class="text-[10px] uppercase tracking-wider text-gray-400 block">Куда едем (Тамбов)</span>
+                            <select id="dropoff-select" onchange="updateDropoffFromSelect()" class="w-full bg-transparent text-sm font-medium text-gray-900 focus:outline-none cursor-pointer truncate"></select>
+                        </div>
+                        <button onclick="setMapClickTarget('dropoff')" class="text-xs px-2.5 py-1 rounded-lg bg-gray-900 text-white hover:bg-gray-800 transition shrink-0">Выбрать</button>
+                    </div>
+
+                    <div id="delivery-note-box" class="hidden pt-1.5">
+                        <input type="text" id="delivery-item-input" placeholder="Что передаём по P2P? (ключи, документы, посылка)" class="liquid-input w-full px-3.5 py-2.5 rounded-xl text-xs text-gray-900">
+                    </div>
+                </div>
+
+                <!-- Реальные водители рядом с рейтингом и отзывами -->
+                <div id="nearby-drivers-section" class="mb-3.5">
+                    <div class="flex items-center justify-between mb-1.5 px-1">
+                        <span class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Водители рядом (P2P онлайн)</span>
+                        <span id="nearby-count-badge" class="text-[11px] text-gray-400">Поиск пиров...</span>
+                    </div>
+                    <div id="nearby-drivers-list" class="flex gap-2 overflow-x-auto pb-1">
+                        <!-- Карточки реальных водителей -->
+                    </div>
+                </div>
+
+                <!-- Итог маршрута и цена -->
+                <div id="route-summary-card" class="liquid-glass-card rounded-2xl p-3.5 mb-3.5 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-gray-900 text-white flex items-center justify-center">
+                            <i id="summary-icon" class="ph-fill ph-car text-xl"></i>
+                        </div>
+                        <div>
+                            <p id="summary-title" class="text-sm font-semibold text-gray-900">SapSap P2P Поездка</p>
+                            <p id="summary-details" class="text-xs text-gray-500">Расстояние: 2.4 км • 6 мин</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <p id="summary-price" class="text-lg font-semibold text-gray-900">165 ₽</p>
+                        <p id="selected-driver-hint" class="text-[10px] text-emerald-600 font-medium">Автовыбор лучшего</p>
+                    </div>
+                </div>
+
+                <!-- Статус активного поиска / поездки -->
+                <div id="active-ride-status" class="hidden liquid-glass-card rounded-2xl p-4 mb-3.5 border-blue-200 bg-blue-50/50">
+                    <div class="flex items-center justify-between">
+                        <span id="ride-status-badge" class="text-xs font-semibold text-blue-700 flex items-center gap-1.5">
+                            <i class="ph-bold ph-spinner animate-spin"></i> Ожидаем подтверждения от водителя...
+                        </span>
+                        <button onclick="cancelOrder()" class="px-2.5 py-1 rounded-lg bg-red-100 text-red-600 hover:bg-red-200 text-xs font-medium transition">Отменить</button>
+                    </div>
+                    
+                    <div id="assigned-driver-info" class="hidden mt-3 pt-3 border-t border-gray-200/70 flex items-center justify-between">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-10 h-10 rounded-full bg-gray-900 text-white flex items-center justify-center">
+                                <i class="ph-fill ph-steering-wheel text-lg"></i>
+                            </div>
+                            <div>
+                                <p id="driver-card-name" class="text-sm font-semibold text-gray-900">Водитель</p>
+                                <p id="driver-card-car" class="text-xs text-gray-500">Автомобиль</p>
+                            </div>
+                        </div>
+                        <button onclick="toggleChatModal(true)" class="relative px-3.5 py-2 rounded-xl bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition flex items-center gap-1.5">
+                            <i class="ph-fill ph-chat-circle-dots text-base"></i>
+                            <span>Чат</span>
+                            <span id="passenger-chat-unread" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center">1</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Кнопка заказа -->
+                <button id="order-btn" onclick="startP2POrder()" class="w-full py-4 rounded-2xl bg-gray-900 hover:bg-gray-800 active:scale-[0.99] text-white font-medium text-sm shadow-xl shadow-gray-900/15 transition-all flex items-center justify-center gap-2">
+                    <i class="ph-fill ph-broadcast"></i>
+                    <span id="order-btn-text">Найти водителя через P2P</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- ==================== ПАНЕЛЬ ТАКСИСТА ==================== -->
+        <div id="driver-panel" class="hidden fixed bottom-4 left-4 right-4 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-lg z-20 animate-panel">
+            <div class="liquid-glass rounded-[32px] p-5 sm:p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-3">
+                        <div id="driver-status-dot" class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-sm font-semibold text-gray-900">Вы на линии • 3D Тамбов</h3>
+                                <span id="driver-own-rating" class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">★ 5.0</span>
+                            </div>
+                            <p id="driver-car-subtitle" class="text-xs text-gray-500">Кликните по карте, чтобы переместить авто</p>
+                        </div>
+                    </div>
+                    <button id="toggle-shift-btn" onclick="toggleDriverShift()" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-100 text-emerald-800 hover:bg-emerald-200 transition">
+                        На линии
+                    </button>
+                </div>
+
+                <!-- Входящий P2P-заказ от алгоритма или выбор пользователя -->
+                <div id="driver-orders-container" class="space-y-3 max-h-60 overflow-y-auto">
+                    <!-- Заполняется в реальном времени по P2P -->
+                </div>
+
+                <!-- Активный заказ таксиста -->
+                <div id="driver-active-job" class="hidden liquid-glass-card rounded-2xl p-4 border-emerald-300 bg-emerald-50/40">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                            <i class="ph-fill ph-navigation-arrow"></i> В работе • <span id="job-passenger-name">Пассажир</span>
+                        </span>
+                        <span id="job-price-badge" class="text-sm font-bold text-gray-900">180 ₽</span>
+                    </div>
+                    <p id="job-route-text" class="text-xs text-gray-700 mb-3">Маршрут</p>
+                    <div class="flex gap-2">
+                        <button onclick="toggleChatModal(true)" class="relative flex-1 py-3 rounded-xl bg-white border border-gray-200 text-gray-900 text-xs font-medium hover:bg-gray-50 transition flex items-center justify-center gap-1.5">
+                            <i class="ph-fill ph-chat-circle-dots text-base"></i>
+                            <span>Чат с пассажиром</span>
+                            <span id="driver-chat-unread" class="hidden absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center">1</span>
+                        </button>
+                        <button onclick="completeDriverJob()" class="flex-1 py-3 rounded-xl bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition">
+                            Завершить заказ
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== МОДАЛЬНОЕ ОКНО P2P ЧАТА ==================== -->
+        <div id="chat-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/20 backdrop-blur-sm">
+            <div class="liquid-glass w-full max-w-md rounded-[30px] p-5 flex flex-col h-[70vh] max-h-[520px]">
+                <div class="flex items-center justify-between pb-3 border-b border-gray-200/70">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-full bg-gray-900 text-white flex items-center justify-center">
+                            <i class="ph-fill ph-chat-teardrop-text text-lg"></i>
+                        </div>
+                        <div>
+                            <h4 id="chat-partner-name" class="text-sm font-semibold text-gray-900">P2P Чат</h4>
+                            <p class="text-[11px] text-emerald-600">Прямое соединение без сервера</p>
+                        </div>
+                    </div>
+                    <button onclick="toggleChatModal(false)" class="w-8 h-8 rounded-full bg-gray-200/70 hover:bg-gray-300 flex items-center justify-center text-gray-700">
+                        <i class="ph-bold ph-x"></i>
+                    </button>
+                </div>
+
+                <!-- Сообщения -->
+                <div id="chat-messages" class="flex-1 overflow-y-auto py-3 space-y-2.5 px-1">
+                    <div class="text-center text-[11px] text-gray-400 my-2">Защищенный P2P-канал установлен</div>
+                </div>
+
+                <!-- Ввод сообщения -->
+                <form onsubmit="sendChatMessage(event)" class="pt-2 border-t border-gray-200/70 flex gap-2">
+                    <input type="text" id="chat-input" placeholder="Написать сообщение..." autocomplete="off" class="liquid-input flex-1 px-4 py-2.5 rounded-2xl text-xs sm:text-sm text-gray-900">
+                    <button type="submit" class="w-11 h-11 rounded-2xl bg-gray-900 text-white flex items-center justify-center hover:bg-gray-800 active:scale-95 transition shrink-0">
+                        <i class="ph-fill ph-paper-plane-right text-lg"></i>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- ==================== МОДАЛЬНОЕ ОКНО ОТЗЫВА И РЕЙТИНГА ==================== -->
+        <div id="rating-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-sm">
+            <div class="liquid-glass w-full max-w-sm rounded-[30px] p-6 text-center">
+                <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-500 flex items-center justify-center mx-auto mb-3">
+                    <i class="ph-fill ph-star text-3xl"></i>
+                </div>
+                <h3 class="text-lg font-semibold text-gray-900">Поездка завершена!</h3>
+                <p id="rating-driver-label" class="text-xs text-gray-500 mt-1 mb-4">Оцените водителя для P2P-рейтинга</p>
+
+                <!-- Звезды -->
+                <div class="flex justify-center gap-2 mb-4" id="star-buttons">
+                    <button type="button" onclick="setRatingStars(1)" class="star-btn text-2xl text-amber-400 transition hover:scale-110">★</button>
+                    <button type="button" onclick="setRatingStars(2)" class="star-btn text-2xl text-amber-400 transition hover:scale-110">★</button>
+                    <button type="button" onclick="setRatingStars(3)" class="star-btn text-2xl text-amber-400 transition hover:scale-110">★</button>
+                    <button type="button" onclick="setRatingStars(4)" class="star-btn text-2xl text-amber-400 transition hover:scale-110">★</button>
+                    <button type="button" onclick="setRatingStars(5)" class="star-btn text-2xl text-amber-400 transition hover:scale-110">★</button>
+                </div>
+
+                <input type="text" id="rating-comment-input" placeholder="Короткий отзыв (например: Чистый салон, вежливо)" class="liquid-input w-full px-3.5 py-2.5 rounded-xl text-xs text-gray-900 mb-4">
+
+                <button onclick="submitDriverRating()" class="w-full py-3.5 rounded-2xl bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition">
+                    Сохранить отзыв в P2P-сети
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ==================== ЯДРО ПРИЛОЖЕНИЯ: 3D КАРТА ТАМБОВА + РЕАЛЬНЫЙ P2P ==================== -->
+    <script>
+        /**
+         * 1. ВСТРОЕННЫЕ ДАННЫЕ ГОРОДА ТАМБОВ (Координаты в локальной системе 3D карты: x, y от -1000 до 1000)
+         */
+        const TAMBOV_LOCATIONS = [
+            { id: 'lenina', name: 'Площадь Ленина (Центр)', x: 0, y: 0 },
+            { id: 'vokzal', name: 'Ж/Д Вокзал Тамбов-1', x: -340, y: -120 },
+            { id: 'naberezhnaya', name: 'Набережная реки Цны', x: 260, y: 40 },
+            { id: 'druzhba', name: 'Парк Дружбы (За Цной)', x: 460, y: 140 },
+            { id: 'rio', name: 'ТРЦ «РИО» (ул. Советская)', x: -60, y: -320 },
+            { id: 'akvarel', name: 'ТРЦ «Акварель» (Студенец)', x: 80, y: -190 },
+            { id: 'tgu', name: 'ТГУ им. Державина', x: -160, y: -30 },
+            { id: 'sever', name: 'Микрорайон Северный', x: -220, y: -680 },
+            { id: 'yug', name: 'Южная часть (Астраханская)', x: 40, y: 580 },
+            { id: 'festival', name: 'ТЦ «Фестиваль Парк»', x: -280, y: -490 }
+        ];
+
+        // 3D Здания и архитектурные кварталы Тамбова (x, y, ширина w, глубина d, высота h, цвет)
+        const TAMBOV_3D_BUILDINGS = [
+            // Центр и Площадь Ленина
+            { x: -55, y: -45, w: 70, d: 45, h: 48, color: '#ffffff', label: 'Правительство' },
+            { x: -140, y: -60, w: 65, d: 50, h: 42, color: '#f8fafc', label: 'ТГУ' },
+            { x: 45, y: -70, w: 55, d: 55, h: 38, color: '#f1f5f9' },
+            { x: -60, y: 55, w: 60, d: 45, h: 35, color: '#ffffff' },
+            { x: 50, y: 45, w: 65, d: 50, h: 44, color: '#f8fafc', label: 'Драмтеатр' },
+            // Набережная и Казанский монастырь
+            { x: 165, y: -90, w: 50, d: 50, h: 68, color: '#ffffff', label: 'Колокольня' },
+            { x: 170, y: 30, w: 55, d: 65, h: 36, color: '#f8fafc' },
+            { x: 160, y: 140, w: 60, d: 60, h: 40, color: '#ffffff' },
+            // Вокзал и западная часть
+            { x: -370, y: -150, w: 85, d: 45, h: 45, color: '#ffffff', label: 'Вокзал' },
+            { x: -260, y: -180, w: 60, d: 55, h: 52, color: '#f1f5f9' },
+            { x: -270, y: 80, w: 70, d: 60, h: 46, color: '#ffffff' },
+            { x: -170, y: 170, w: 65, d: 55, h: 50, color: '#f8fafc' },
+            // Север (ТРЦ РИО, Акварель, Фестиваль, Северный)
+            { x: 55, y: -220, w: 80, d: 65, h: 44, color: '#ffffff', label: 'Акварель' },
+            { x: -90, y: -350, w: 95, d: 70, h: 48, color: '#ffffff', label: 'ТРЦ РИО' },
+            { x: -310, y: -520, w: 90, d: 70, h: 46, color: '#f8fafc', label: 'Фестиваль' },
+            { x: -160, y: -560, w: 65, d: 65, h: 78, color: '#ffffff' },
+            { x: -250, y: -710, w: 75, d: 65, h: 85, color: '#f1f5f9', label: 'Северный' },
+            { x: -120, y: -720, w: 70, d: 60, h: 80, color: '#ffffff' },
+            // Юг (Астраханская)
+            { x: -70, y: 340, w: 65, d: 60, h: 55, color: '#ffffff' },
+            { x: 60, y: 360, w: 70, d: 65, h: 60, color: '#f8fafc' },
+            { x: 20, y: 550, w: 80, d: 65, h: 68, color: '#ffffff', label: 'Южный' },
+            { x: -95, y: 580, w: 65, d: 60, h: 62, color: '#f1f5f9' }
+        ];
+
+        // Главные дороги Тамбова
+        const TAMBOV_ROADS = [
+            // ул. Советская (ось Север-Юг)
+            { points: [[-180, -850], [-40, -320], [10, 0], [30, 350], [50, 750]], width: 22, name: 'ул. Советская' },
+            // ул. Интернациональная (от Вокзала к Набережной)
+            { points: [[-420, -120], [-160, -30], [10, 0], [260, 40]], width: 20, name: 'ул. Интернациональная' },
+            // ул. Мичуринская
+            { points: [[-40, -320], [-280, -490], [-220, -780]], width: 18, name: 'ул. Мичуринская' },
+            // Рассказовское шоссе (мост через Цну в Парк Дружбы)
+            { points: [[260, 40], [360, 90], [580, 190]], width: 16, name: 'Мост в Парк Дружбы' },
+            // ул. Карла Маркса
+            { points: [[-110, -400], [-70, 0], [-50, 420]], width: 15 }
+        ];
+
+        /**
+         * 2. РЕАЛЬНЫЙ P2P-ДВИЖОК БЕЗ БОТОВ (BroadcastChannel + LocalStorage для рейтингов)
+         */
+        const peerId = 'peer_' + Math.random().toString(36).substring(2, 10);
+        const p2pChannel = new BroadcastChannel('sapsapgo_tambov_p2p_v1');
+
+        // Глобальное состояние
+        const state = {
+            user: null, // { id, name, role: 'passenger' | 'driver', car }
+            serviceMode: 'ride',
+            pickup: { name: TAMBOV_LOCATIONS[0].name, x: 0, y: 0 },
+            dropoff: { name: TAMBOV_LOCATIONS[2].name, x: 260, y: 40 },
+            mapClickTarget: 'dropoff',
+            driverPos: { x: 40, y: -30 }, // Позиция таксиста на 3D карте
+            driverOnline: true,
+            
+            // Живые P2P пиры (без ботов — только реальные вкладки/устройства)
+            peers: {}, // { [peerId]: { id, name, role, car, x, y, online, busy, lastSeen } }
+            
+            // Выбор водителя и активный заказ
+            preferredDriverId: null, // Если пассажир кликнул на конкретного водителя
+            activeOrder: null, // { id, passengerId, passengerName, driverId, driverName, driverCar, type, from, to, item, price, status: 'pending'|'accepted' }
+            incomingOffer: null, // Для таксиста: входящее предложение от P2P-алгоритма
+            chatHistory: [],
+            unreadChatCount: 0,
+            selectedStars: 5,
+            ratingTargetDriver: null
+        };
+
+        // Хранилище рейтингов и отзывов в localStorage (общее для всех пиров)
+        function getDriverRatingsDB() {
+            try {
+                return JSON.parse(localStorage.getItem('sapsapgo_ratings_db') || '{}');
+            } catch { return {}; }
+        }
+
+        function saveDriverRatingToDB(driverName, stars, comment, author) {
+            const db = getDriverRatingsDB();
+            if (!db[driverName]) {
+                db[driverName] = { totalStars: 0, count: 0, reviews: [] };
+            }
+            db[driverName].totalStars += stars;
+            db[driverName].count += 1;
+            if (comment) {
+                db[driverName].reviews.unshift({ author, stars, comment, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) });
+            }
+            localStorage.setItem('sapsapgo_ratings_db', JSON.stringify(db));
+        }
+
+        function getDriverStats(driverName) {
+            const db = getDriverRatingsDB();
+            const entry = db[driverName];
+            if (!entry || entry.count === 0) {
+                return { avg: '5.0', count: 0, lastReview: 'Новый P2P водитель' };
+            }
+            const avg = (entry.totalStars / entry.count).toFixed(1);
+            const lastReview = entry.reviews[0] ? `«${entry.reviews[0].comment}» — ${entry.reviews[0].author}` : `${entry.count} поездок`;
+            return { avg, count: entry.count, lastReview };
+        }
+
+        // Отправка P2P сообщения всем участникам
+        function broadcastP2P(type, payload) {
+            p2pChannel.postMessage({
+                senderId: peerId,
+                type,
+                payload,
+                timestamp: Date.now()
+            });
+        }
+
+        // Обработка входящих P2P пакетов
+        p2pChannel.onmessage = (event) => {
+            const { senderId, type, payload } = event.data;
+            if (senderId === peerId) return;
+
+            if (type === 'HEARTBEAT') {
+                state.peers[senderId] = { ...payload, id: senderId, lastSeen: Date.now() };
+                updatePeersUI();
+            }
+
+            if (type === 'PEER_LEAVE') {
+                delete state.peers[senderId];
+                updatePeersUI();
+            }
+
+            // Таксист получает предложение заказа от P2P-алгоритма
+            if (type === 'ORDER_OFFER' && state.user?.role === 'driver') {
+                if (payload.driverId === peerId && state.driverOnline && !state.activeOrder) {
+                    state.incomingOffer = payload;
+                    showToast(`Новый P2P заказ от ${payload.passengerName}!`, 'info');
+                    renderDriverUI();
+                }
+            }
+
+            // Пассажир получает ответ от таксиста (Принял / Отклонил)
+            if (type === 'ORDER_RESPONSE' && state.user?.role === 'passenger') {
+                if (state.activeOrder && state.activeOrder.id === payload.orderId) {
+                    if (payload.accepted) {
+                        state.activeOrder.status = 'accepted';
+                        state.activeOrder.driverName = payload.driverName;
+                        state.activeOrder.driverCar = payload.driverCar;
+                        showToast(`Водитель ${payload.driverName} принял заказ!`, 'success');
+                        updatePassengerOrderUI();
+                    } else {
+                        showToast(`Водитель отклонил заказ. Ищем другого в P2P...`, 'warning');
+                        // Автоматически пробуем следующего свободного водителя
+                        findAndOfferNextDriver(payload.driverId);
+                    }
+                }
+            }
+
+            // Отмена заказа любой из сторон
+            if (type === 'ORDER_CANCEL') {
+                if (state.activeOrder && state.activeOrder.id === payload.orderId) {
+                    state.activeOrder = null;
+                    state.chatHistory = [];
+                    toggleChatModal(false);
+                    showToast('Заказ был отменен собеседником', 'warning');
+                    if (state.user.role === 'passenger') updatePassengerOrderUI();
+                    if (state.user.role === 'driver') renderDriverUI();
+                }
+                if (state.incomingOffer && state.incomingOffer.id === payload.orderId) {
+                    state.incomingOffer = null;
+                    renderDriverUI();
+                }
+            }
+
+            // Завершение поездки таксистом -> открываем окно рейтинга у пассажира
+            if (type === 'ORDER_COMPLETE' && state.user?.role === 'passenger') {
+                if (state.activeOrder && state.activeOrder.id === payload.orderId) {
+                    const completedOrder = { ...state.activeOrder };
+                    state.activeOrder = null;
+                    state.chatHistory = [];
+                    toggleChatModal(false);
+                    updatePassengerOrderUI();
+                    openRatingModal(completedOrder.driverName);
+                }
+            }
+
+            // Входящее сообщение в P2P-чат
+            if (type === 'CHAT_MSG') {
+                if (state.activeOrder && state.activeOrder.id === payload.orderId) {
+                    state.chatHistory.push({
+                        sender: payload.senderName,
+                        text: payload.text,
+                        isMe: false,
+                        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    });
+                    renderChatMessages();
+                    if (document.getElementById('chat-modal').classList.contains('hidden')) {
+                        state.unreadChatCount++;
+                        updateChatUnreadBadges();
+                        showToast(`Сообщение от ${payload.senderName}: ${payload.text}`, 'info');
+                    }
+                }
+            }
+        };
+
+        // Периодический P2P маяк (Heartbeat) каждые 1.2 сек + очистка отключившихся
+        setInterval(() => {
+            if (state.user) {
+                broadcastP2P('HEARTBEAT', {
+                    name: state.user.name,
+                    role: state.user.role,
+                    car: state.user.car,
+                    x: state.user.role === 'passenger' ? state.pickup.x : state.driverPos.x,
+                    y: state.user.role === 'passenger' ? state.pickup.y : state.driverPos.y,
+                    online: state.user.role === 'driver' ? state.driverOnline : true,
+                    busy: Boolean(state.activeOrder || state.incomingOffer),
+                    stats: state.user.role === 'driver' ? getDriverStats(state.user.name) : null
+                });
+            }
+
+            const now = Date.now();
+            let changed = false;
+            for (const id in state.peers) {
+                if (now - state.peers[id].lastSeen > 3500) {
+                    delete state.peers[id];
+                    changed = true;
+                }
+            }
+            if (changed) updatePeersUI();
+        }, 1200);
+
+        window.addEventListener('beforeunload', () => {
+            broadcastP2P('PEER_LEAVE', {});
+        });
+
+        /**
+         * 3. ДВИЖОК 3D-КАРТЫ ТАМБОВА (Изометрическая 3D-проекция + 60 FPS анимация)
+         */
+        let canvas, ctx;
+        const camera = {
+            panX: 0,
+            panY: 0,
+            zoom: 1.0,
+            angle: -0.45, // Угол поворота 3D камеры
+            tilt: 0.58,   // Наклон перспективы
+            isDragging: false,
+            dragStartX: 0,
+            dragStartY: 0,
+            hasMoved: false
+        };
+
+        // Преобразование мировых 3D координат Тамбова (x, y, z) в экранные (sx, sy)
+        function project3D(wx, wy, wz = 0) {
+            const cos = Math.cos(camera.angle);
+            const sin = Math.sin(camera.angle);
+            const rx = wx * cos - wy * sin;
+            const ry = wx * sin + wy * cos;
+
+            const sx = canvas.width / 2 + (rx + camera.panX) * camera.zoom;
+            const sy = canvas.height / 2 + (ry * camera.tilt - wz + camera.panY) * camera.zoom;
+            return { x: sx, y: sy };
+        }
+
+        // Обратное преобразование клика мыши/тача в координаты земли Тамбова (wx, wy)
+        function unprojectGround(sx, sy) {
+            const rx = (sx - canvas.width / 2) / camera.zoom - camera.panX;
+            const ry = ((sy - canvas.height / 2) / camera.zoom - camera.panY) / camera.tilt;
+
+            const cos = Math.cos(-camera.angle);
+            const sin = Math.sin(-camera.angle);
+            const wx = Math.max(-750, Math.min(750, rx * cos - ry * sin));
+            const wy = Math.max(-850, Math.min(850, rx * sin + ry * cos));
+            return { x: Math.round(wx), y: Math.round(wy) };
+        }
+
+        function init3DMapCanvas() {
+            canvas = document.getElementById('tambov-3d-canvas');
+            ctx = canvas.getContext('2d');
+
+            const resize = () => {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            };
+            window.addEventListener('resize', resize);
+            resize();
+
+            // Управление камерой (мышь и тач)
+            canvas.addEventListener('pointerdown', (e) => {
+                camera.isDragging = true;
+                camera.hasMoved = false;
+                camera.dragStartX = e.clientX;
+                camera.dragStartY = e.clientY;
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!camera.isDragging) return;
+                const dx = e.clientX - camera.dragStartX;
+                const dy = e.clientY - camera.dragStartY;
+                if (Math.hypot(dx, dy) > 5) camera.hasMoved = true;
+
+                camera.panX += dx / camera.zoom;
+                camera.panY += dy / camera.zoom;
+                camera.dragStartX = e.clientX;
+                camera.dragStartY = e.clientY;
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (camera.isDragging && !camera.hasMoved && e.target === canvas) {
+                    handleMapTap(e.clientX, e.clientY);
+                }
+                camera.isDragging = false;
+            });
+
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const factor = e.deltaY < 0 ? 1.1 : 0.9;
+                camera.zoom = Math.max(0.55, Math.min(2.2, camera.zoom * factor));
+            }, { passive: false });
+
+            requestAnimationFrame(render3DLoop);
+        }
+
+        function rotateCamera3D() {
+            camera.angle += Math.PI / 4;
+            showToast('Угол 3D-камеры изменен', 'info');
+        }
+
+        function centerCameraOnTambov() {
+            camera.panX = 0;
+            camera.panY = 0;
+            camera.zoom = 1.0;
+        }
+
+        // Обработка клика по 3D карте Тамбова
+        function handleMapTap(sx, sy) {
+            if (!state.user) return;
+            const pt = unprojectGround(sx, sy);
+
+            if (state.user.role === 'passenger' && !state.activeOrder) {
+                if (state.mapClickTarget === 'pickup') {
+                    state.pickup = { name: `Геометка (${pt.x}, ${pt.y})`, x: pt.x, y: pt.y };
+                    addCustomOptionToSelect('pickup-select', state.pickup.name);
+                    state.mapClickTarget = 'dropoff';
+                    showToast('Ваша геометка установлена на 3D-карте', 'info');
+                } else {
+                    state.dropoff = { name: `Точка (${pt.x}, ${pt.y})`, x: pt.x, y: pt.y };
+                    addCustomOptionToSelect('dropoff-select', state.dropoff.name);
+                    showToast('Точка назначения выбрана', 'info');
+                }
+                updateRouteSummary();
+            } else if (state.user.role === 'driver') {
+                // Таксист может кликнуть по карте, чтобы переместить свою машину по Тамбову
+                state.driverPos = { x: pt.x, y: pt.y };
+                showToast('Позиция автомобиля обновлена в P2P', 'info');
+            }
+        }
+
+        // Отрисовка одного 3D здания с экструзией, светом и тенью
+        function drawBuilding3D(b, time) {
+            const hw = b.w / 2;
+            const hd = b.d / 2;
+            const corners = [
+                { x: b.x - hw, y: b.y - hd },
+                { x: b.x + hw, y: b.y - hd },
+                { x: b.x + hw, y: b.y + hd },
+                { x: b.x - hw, y: b.y + hd }
+            ];
+
+            const basePts = corners.map(c => project3D(c.x, c.y, 0));
+            const topPts = corners.map(c => project3D(c.x, c.y, b.h));
+
+            // Мягкая падающая тень на землю
+            const shadowPts = corners.map(c => project3D(c.x + b.h * 0.45, c.y + b.h * 0.35, 0));
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+            ctx.beginPath();
+            shadowPts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.closePath();
+            ctx.fill();
+
+            // Боковые грани (4 стороны с разной освещенностью)
+            const wallShades = ['#e2e8f0', '#cbd5e1', '#dce3ec', '#f1f5f9'];
+            for (let i = 0; i < 4; i++) {
+                const next = (i + 1) % 4;
+                // Рисуем только грани, обращенные к зрителю (проверка векторного произведения)
+                const cross = (basePts[next].x - basePts[i].x) * (topPts[i].y - basePts[i].y) -
+                              (basePts[next].y - basePts[i].y) * (topPts[i].x - basePts[i].x);
+                if (cross < 0) {
+                    ctx.fillStyle = wallShades[i];
+                    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+                    ctx.lineWidth = 0.8;
+                    ctx.beginPath();
+                    ctx.moveTo(basePts[i].x, basePts[i].y);
+                    ctx.lineTo(basePts[next].x, basePts[next].y);
+                    ctx.lineTo(topPts[next].x, topPts[next].y);
+                    ctx.lineTo(topPts[i].x, topPts[i].y);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+
+            // Крыша 3D здания
+            ctx.fillStyle = b.color;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            topPts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Подпись значимых объектов Тамбова
+            if (b.label && camera.zoom > 0.75) {
+                const centerTop = project3D(b.x, b.y, b.h + 8);
+                ctx.font = '600 10px "Helvetica Neue", sans-serif';
+                ctx.fillStyle = 'rgba(30, 41, 59, 0.75)';
+                ctx.textAlign = 'center';
+                ctx.fillText(b.label, centerTop.x, centerTop.y);
+            }
+        }
+
+        // Главный цикл 60 FPS рендеринга 3D Тамбова
+        function render3DLoop(time) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Фон подложки Тамбова
+            const bgGrad = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 50, canvas.width/2, canvas.height/2, canvas.width * 0.8);
+            bgGrad.addColorStop(0, '#f8fafc');
+            bgGrad.addColorStop(1, '#e6ecf5');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Координатная сетка города
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+            ctx.lineWidth = 1;
+            for (let g = -800; g <= 800; g += 100) {
+                const p1 = project3D(g, -850, 0);
+                const p2 = project3D(g, 850, 0);
+                ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+
+                const p3 = project3D(-800, g, 0);
+                const p4 = project3D(800, g, 0);
+                ctx.beginPath(); ctx.moveTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y); ctx.stroke();
+            }
+
+            // 3. Парк Дружбы (зеленая зона за рекой Цной)
+            const parkPts = [
+                project3D(290, -250, 0),
+                project3D(680, -250, 0),
+                project3D(680, 550, 0),
+                project3D(290, 550, 0)
+            ];
+            ctx.fillStyle = 'rgba(167, 243, 208, 0.35)';
+            ctx.beginPath();
+            parkPts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.closePath();
+            ctx.fill();
+
+            // 4. Река Цна (извилистая водная артерия Тамбова)
+            const riverPath = [
+                [240, -850], [210, -450], [230, -100], [245, 120], [215, 450], [260, 850]
+            ];
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.65)';
+            ctx.lineWidth = 44 * camera.zoom;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            riverPath.forEach((pt, idx) => {
+                const p = project3D(pt[0], pt[1], 0);
+                idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+            });
+            ctx.stroke();
+
+            // 5. Дорожная сеть Тамбова
+            TAMBOV_ROADS.forEach(road => {
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = road.width * camera.zoom;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                road.points.forEach((pt, idx) => {
+                    const p = project3D(pt[0], pt[1], 0);
+                    idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+                });
+                ctx.stroke();
+
+                // Осевая разметка
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([8, 8]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            });
+
+            // 6. Сортировка 3D зданий по глубине (алгоритм художника) и рендер
+            const sortedBuildings = [...TAMBOV_3D_BUILDINGS].sort((a, b) => {
+                const pa = project3D(a.x, a.y, 0);
+                const pb = project3D(b.x, b.y, 0);
+                return pa.y - pb.y;
+            });
+            sortedBuildings.forEach(b => drawBuilding3D(b, time));
+
+            // 7. Отрисовка маршрута (для пассажира или активного заказа таксиста)
+            let routeStart = null, routeEnd = null;
+            if (state.user?.role === 'passenger') {
+                routeStart = state.pickup;
+                routeEnd = state.dropoff;
+            } else if (state.user?.role === 'driver' && (state.activeOrder || state.incomingOffer)) {
+                const job = state.activeOrder || state.incomingOffer;
+                routeStart = job.fromCoords;
+                routeEnd = job.toCoords;
+            }
+
+            if (routeStart && routeEnd) {
+                const pA = project3D(routeStart.x, routeStart.y, 2);
+                const pB = project3D(routeEnd.x, routeEnd.y, 2);
+
+                // Анимированный пунктир маршрута
+                ctx.strokeStyle = '#111827';
+                ctx.lineWidth = 4;
+                ctx.setLineDash([10, 8]);
+                ctx.lineDashOffset = -time * 0.04;
+                ctx.beginPath();
+                ctx.moveTo(pA.x, pA.y);
+                ctx.lineTo(pB.x, pB.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Точка А (пульсирующая геометка)
+                const pulse = (Math.sin(time * 0.006) + 1) * 0.5;
+                ctx.fillStyle = `rgba(37, 99, 235, ${0.35 - pulse * 0.25})`;
+                ctx.beginPath();
+                ctx.arc(pA.x, pA.y, 12 + pulse * 14, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#2563eb';
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(pA.x, pA.y, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Точка Б (флаг назначения в 3D)
+                const pBTop = project3D(routeEnd.x, routeEnd.y, 28);
+                ctx.strokeStyle = '#111827';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(pB.x, pB.y);
+                ctx.lineTo(pBTop.x, pBTop.y);
+                ctx.stroke();
+
+                ctx.fillStyle = '#111827';
+                ctx.beginPath();
+                ctx.arc(pBTop.x, pBTop.y, 9, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(pBTop.x, pBTop.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 8. Отрисовка себя (если таксист) и всех реальных P2P пиров на 3D карте
+            if (state.user?.role === 'driver') {
+                draw3DVehicle(state.driverPos.x, state.driverPos.y, `${state.user.name} (Вы)`, '#10b981');
+            }
+
+            Object.values(state.peers).forEach(peer => {
+                if (peer.role === 'driver' && peer.online) {
+                    const isSelected = state.preferredDriverId === peer.id || state.activeOrder?.driverId === peer.id;
+                    draw3DVehicle(peer.x, peer.y, `${peer.name} ★${peer.stats?.avg || '5.0'}`, isSelected ? '#2563eb' : '#111827');
+                }
+            });
+
+            requestAnimationFrame(render3DLoop);
+        }
+
+        // Отрисовка 3D-машины на карте Тамбова
+        function draw3DVehicle(wx, wy, label, badgeColor) {
+            const base = project3D(wx, wy, 4);
+            const roof = project3D(wx, wy, 12);
+
+            // Тень авто
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+            ctx.beginPath();
+            ctx.ellipse(base.x, base.y + 3, 14, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3D корпус такси
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = badgeColor;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.roundRect(roof.x - 13, roof.y - 8, 26, 16, 6);
+            ctx.fill();
+            ctx.stroke();
+
+            // Плашка с именем и рейтингом над крышей
+            ctx.font = '600 11px "Helvetica Neue", sans-serif';
+            const textW = ctx.measureText(label).width + 14;
+            ctx.fillStyle = badgeColor;
+            ctx.beginPath();
+            ctx.roundRect(roof.x - textW / 2, roof.y - 28, textW, 17, 8);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, roof.x, roof.y - 16);
+        }
+
+        /**
+         * 4. УПРАВЛЕНИЕ UI, АВТОРИЗАЦИЕЙ И P2P АЛГОРИТМОМ
+         */
+        let selectedAuthRole = 'passenger';
+        function selectAuthRole(role) {
+            selectedAuthRole = role;
+            const btnPass = document.getElementById('role-btn-passenger');
+            const btnDriv = document.getElementById('role-btn-driver');
+            const carField = document.getElementById('driver-car-field');
+
+            if (role === 'passenger') {
+                btnPass.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all bg-white text-gray-900 shadow-sm';
+                btnDriv.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all text-gray-600 hover:text-gray-900';
+                carField.classList.add('hidden');
+            } else {
+                btnDriv.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all bg-white text-gray-900 shadow-sm';
+                btnPass.className = 'flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all text-gray-600 hover:text-gray-900';
+                carField.classList.remove('hidden');
+            }
+        }
+
+        function handleAuthSubmit(e) {
+            e.preventDefault();
+            const name = document.getElementById('auth-name').value.trim();
+            const pass = document.getElementById('auth-password').value.trim();
+            const car = document.getElementById('auth-car').value.trim();
+
+            if (!name || !pass) return;
+
+            state.user = {
+                id: peerId,
+                name,
+                role: selectedAuthRole,
+                car: car || 'Kia Rio • А777МР 68'
+            };
+
+            document.getElementById('header-user-name').textContent = state.user.name;
+            document.getElementById('header-user-role').textContent = state.user.role === 'passenger' ? 'Пассажир' : `Таксист • ${state.user.car}`;
+
+            const authScreen = document.getElementById('auth-screen');
+            authScreen.classList.add('opacity-0', 'pointer-events-none');
+            setTimeout(() => {
+                authScreen.classList.add('hidden');
+                document.getElementById('app-screen').classList.remove('hidden');
+                initAppAfterAuth();
+            }, 350);
+        }
+
+        function logout() {
+            broadcastP2P('PEER_LEAVE', {});
+            state.user = null;
+            state.activeOrder = null;
+            state.incomingOffer = null;
+            document.getElementById('app-screen').classList.add('hidden');
+            const authScreen = document.getElementById('auth-screen');
+            authScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+        }
+
+        function initAppAfterAuth() {
+            if (!canvas) init3DMapCanvas();
+            populateLocationSelects();
+
+            if (state.user.role === 'passenger') {
+                document.getElementById('passenger-panel').classList.remove('hidden');
+                document.getElementById('driver-panel').classList.add('hidden');
+                updateRouteSummary();
+            } else {
+                document.getElementById('passenger-panel').classList.add('hidden');
+                document.getElementById('driver-panel').classList.remove('hidden');
+                const stats = getDriverStats(state.user.name);
+                document.getElementById('driver-own-rating').textContent = `★ ${stats.avg} (${stats.count})`;
+                renderDriverUI();
+            }
+            updatePeersUI();
+        }
+
+        // Обновление списка реальных P2P водителей рядом и их рейтингов
+        function updatePeersUI() {
+            const allPeers = Object.values(state.peers);
+            const onlineDrivers = allPeers.filter(p => p.role === 'driver' && p.online && !p.busy);
+
+            document.getElementById('p2p-peers-status').innerHTML = `
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+                <span>P2P онлайн: ${allPeers.length + 1} (водителей: ${onlineDrivers.length})</span>
+            `;
+
+            if (state.user?.role !== 'passenger') return;
+
+            const listEl = document.getElementById('nearby-drivers-list');
+            const badgeEl = document.getElementById('nearby-count-badge');
+
+            if (onlineDrivers.length === 0) {
+                badgeEl.textContent = 'Нет свободных авто';
+                listEl.innerHTML = `
+                    <div class="w-full p-3 rounded-2xl bg-white/50 border border-dashed border-gray-300 text-center text-xs text-gray-500">
+                        В P2P-сети пока нет свободных таксистов. Откройте вторую вкладку в роли <b>Таксиста</b>, чтобы подключить машину!
+                    </div>
+                `;
+                return;
+            }
+
+            badgeEl.textContent = `Доступно: ${onlineDrivers.length}`;
+            listEl.innerHTML = onlineDrivers.map(d => {
+                const distKm = (Math.hypot(d.x - state.pickup.x, d.y - state.pickup.y) / 140).toFixed(1);
+                const stats = d.stats || { avg: '5.0', count: 0, lastReview: 'Новый водитель' };
+                const isSelected = state.preferredDriverId === d.id;
+
+                return `
+                    <div onclick="togglePreferredDriver('${d.id}')" class="liquid-glass-card shrink-0 w-56 p-3 rounded-2xl cursor-pointer border ${isSelected ? 'border-gray-900 bg-white/95 ring-2 ring-gray-900/10' : 'border-white/70'}">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-xs font-semibold text-gray-900 truncate">${d.name}</span>
+                            <span class="text-[11px] px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">★ ${stats.avg}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-500 truncate">${d.car}</p>
+                        <p class="text-[10px] text-gray-400 italic truncate mt-1">${stats.lastReview}</p>
+                        <div class="mt-1.5 flex items-center justify-between text-[10px]">
+                            <span class="text-blue-600 font-medium">~${distKm} км от вас</span>
+                            <span class="font-semibold ${isSelected ? 'text-gray-900' : 'text-gray-400'}">${isSelected ? '✓ Выбран' : 'Выбрать'}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function togglePreferredDriver(driverId) {
+            state.preferredDriverId = state.preferredDriverId === driverId ? null : driverId;
+            const hint = document.getElementById('selected-driver-hint');
+            if (state.preferredDriverId && state.peers[driverId]) {
+                hint.textContent = `Выбран: ${state.peers[driverId].name}`;
+            } else {
+                hint.textContent = 'Автовыбор лучшего';
+            }
+            updatePeersUI();
+        }
+
+        /**
+         * 5. УМНЫЙ P2P-АЛГОРИТМ ПОДБОРА И ПОДТВЕРЖДЕНИЯ ЗАКАЗА
+         */
+        let triedDriverIds = [];
+
+        function startP2POrder() {
+            const onlineDrivers = Object.values(state.peers).filter(p => p.role === 'driver' && p.online && !p.busy);
+            if (onlineDrivers.length === 0) {
+                showToast('Нет свободных водителей в P2P-сети. Подключите водителя во второй вкладке!', 'warning');
+                return;
+            }
+
+            triedDriverIds = [];
+            const priceText = document.getElementById('summary-price').textContent;
+            const itemNote = document.getElementById('delivery-item-input').value.trim();
+
+            state.activeOrder = {
+                id: 'ord_' + Date.now(),
+                passengerId: peerId,
+                passengerName: state.user.name,
+                type: state.serviceMode,
+                from: state.pickup.name,
+                to: state.dropoff.name,
+                fromCoords: { x: state.pickup.x, y: state.pickup.y },
+                toCoords: { x: state.dropoff.x, y: state.dropoff.y },
+                item: itemNote,
+                price: priceText,
+                status: 'pending',
+                driverId: null
+            };
+
+            updatePassengerOrderUI();
+            findAndOfferNextDriver();
+        }
+
+        // Алгоритм оценки лучшего водителя (учитывает выбор пользователя, расстояние и рейтинг)
+        function findAndOfferNextDriver(rejectedDriverId = null) {
+            if (rejectedDriverId) triedDriverIds.push(rejectedDriverId);
+
+            const candidates = Object.values(state.peers).filter(p => 
+                p.role === 'driver' && p.online && !p.busy && !triedDriverIds.includes(p.id)
+            );
+
+            if (candidates.length === 0) {
+                showToast('Все доступные водители сейчас заняты или отклонили заказ', 'warning');
+                state.activeOrder = null;
+                updatePassengerOrderUI();
+                return;
+            }
+
+            let chosenDriver = null;
+            // Если пользователь сам выбрал водителя и он еще не отклонил — отправляем ему
+            if (state.preferredDriverId && candidates.some(c => c.id === state.preferredDriverId)) {
+                chosenDriver = candidates.find(c => c.id === state.preferredDriverId);
+            } else {
+                // Алгоритм скоринга: чем ближе машина и выше рейтинг, тем выше балл
+                candidates.sort((a, b) => {
+                    const distA = Math.hypot(a.x - state.pickup.x, a.y - state.pickup.y);
+                    const distB = Math.hypot(b.x - state.pickup.x, b.y - state.pickup.y);
+                    const ratingA = parseFloat(a.stats?.avg || '5.0');
+                    const ratingB = parseFloat(b.stats?.avg || '5.0');
+                    const scoreA = distA - ratingA * 40;
+                    const scoreB = distB - ratingB * 40;
+                    return scoreA - scoreB;
+                });
+                chosenDriver = candidates[0];
+            }
+
+            state.activeOrder.driverId = chosenDriver.id;
+            document.getElementById('ride-status-badge').innerHTML = `
+                <i class="ph-bold ph-spinner animate-spin"></i> Алгоритм предложил заказ: <b>${chosenDriver.name}</b>...
+            `;
+
+            // Отправляем P2P оффер конкретному водителю
+            broadcastP2P('ORDER_OFFER', {
+                ...state.activeOrder,
+                driverId: chosenDriver.id,
+                reason: state.preferredDriverId === chosenDriver.id ? 'Пассажир выбрал именно вас' : 'Алгоритм выбрал вас как лучшего по рейтингу и дистанции'
+            });
+        }
+
+        function cancelOrder() {
+            if (!state.activeOrder) return;
+            broadcastP2P('ORDER_CANCEL', { orderId: state.activeOrder.id });
+            state.activeOrder = null;
+            state.chatHistory = [];
+            toggleChatModal(false);
+            updatePassengerOrderUI();
+            showToast('Заказ отменен', 'info');
+        }
+
+        function updatePassengerOrderUI() {
+            const inputs = document.getElementById('booking-inputs');
+            const orderBtn = document.getElementById('order-btn');
+            const statusBox = document.getElementById('active-ride-status');
+            const driverInfo = document.getElementById('assigned-driver-info');
+            const nearbySec = document.getElementById('nearby-drivers-section');
+
+            if (!state.activeOrder) {
+                inputs.classList.remove('opacity-50', 'pointer-events-none');
+                orderBtn.classList.remove('hidden');
+                nearbySec.classList.remove('hidden');
+                statusBox.classList.add('hidden');
+                return;
+            }
+
+            inputs.classList.add('opacity-50', 'pointer-events-none');
+            orderBtn.classList.add('hidden');
+            nearbySec.classList.add('hidden');
+            statusBox.classList.remove('hidden');
+
+            if (state.activeOrder.status === 'accepted') {
+                document.getElementById('ride-status-badge').innerHTML = `
+                    <i class="ph-fill ph-check-circle text-emerald-600"></i> Водитель в пути к вашей геометке!
+                `;
+                document.getElementById('driver-card-name').textContent = state.activeOrder.driverName;
+                document.getElementById('driver-card-car').textContent = state.activeOrder.driverCar;
+                document.getElementById('chat-partner-name').textContent = state.activeOrder.driverName;
+                driverInfo.classList.remove('hidden');
+            } else {
+                driverInfo.classList.add('hidden');
+            }
+        }
+
+        /**
+         * 6. ИНТЕРФЕЙС ТАКСИСТА: ПРИНЯТИЕ / ОТМЕНА ОФФЕРА ОТ АЛГОРИТМА И РАБОТА
+         */
+        function toggleDriverShift() {
+            state.driverOnline = !state.driverOnline;
+            const btn = document.getElementById('toggle-shift-btn');
+            const dot = document.getElementById('driver-status-dot');
+            btn.textContent = state.driverOnline ? 'На линии' : 'Офлайн';
+            btn.className = state.driverOnline 
+                ? 'px-3.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-100 text-emerald-800 hover:bg-emerald-200 transition'
+                : 'px-3.5 py-1.5 rounded-xl text-xs font-medium bg-gray-200 text-gray-700 hover:bg-gray-300 transition';
+            dot.className = state.driverOnline ? 'w-3 h-3 rounded-full bg-emerald-500 animate-pulse' : 'w-3 h-3 rounded-full bg-gray-400';
+            renderDriverUI();
+        }
+
+        function renderDriverUI() {
+            const container = document.getElementById('driver-orders-container');
+            const activeBox = document.getElementById('driver-active-job');
+
+            if (state.activeOrder) {
+                container.classList.add('hidden');
+                activeBox.classList.remove('hidden');
+                document.getElementById('job-passenger-name').textContent = state.activeOrder.passengerName;
+                document.getElementById('job-price-badge').textContent = state.activeOrder.price;
+                document.getElementById('job-route-text').textContent = `${state.activeOrder.from} → ${state.activeOrder.to}`;
+                document.getElementById('chat-partner-name').textContent = state.activeOrder.passengerName;
+                return;
+            }
+
+            activeBox.classList.add('hidden');
+            container.classList.remove('hidden');
+
+            if (!state.driverOnline) {
+                container.innerHTML = `<div class="text-center py-5 text-xs text-gray-400">Включите «На линии», чтобы получать заказы от P2P-алгоритма</div>`;
+                return;
+            }
+
+            if (!state.incomingOffer) {
+                container.innerHTML = `
+                    <div class="text-center py-5 text-xs text-gray-500 flex flex-col items-center gap-1.5">
+                        <div class="flex items-center gap-2"><i class="ph ph-broadcast text-base text-blue-600 animate-pulse"></i> Ожидание реальных P2P-заказов в Тамбове...</div>
+                        <span class="text-[11px] text-gray-400">Кликните по 3D-карте, чтобы переместить ваше авто ближе к центру</span>
+                    </div>
+                `;
+                return;
+            }
+
+            const offer = state.incomingOffer;
+            container.innerHTML = `
+                <div class="liquid-glass-card rounded-2xl p-4 border-blue-300 bg-blue-50/50">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] px-2 py-0.5 rounded-md bg-blue-600 text-white font-semibold">${offer.reason}</span>
+                        <span class="text-base font-bold text-gray-900">${offer.price}</span>
+                    </div>
+                    <p class="text-xs font-semibold text-gray-900 mb-0.5">Пассажир: ${offer.passengerName} (${offer.type === 'delivery' ? 'P2P Доставка' : 'Такси'})</p>
+                    <p class="text-xs text-gray-600 truncate">От: ${offer.from}</p>
+                    <p class="text-xs text-gray-600 truncate mb-2">До: ${offer.to}</p>
+                    ${offer.item ? `<p class="text-[11px] text-purple-700 font-medium mb-2">Посылка: ${offer.item}</p>` : ''}
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        <button onclick="respondToOffer(false)" class="py-2.5 rounded-xl bg-white border border-gray-300 text-gray-700 text-xs font-medium hover:bg-red-50 hover:text-red-600 transition">
+                            Отклонить
+                        </button>
+                        <button onclick="respondToOffer(true)" class="py-2.5 rounded-xl bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 transition">
+                            Принять заказ
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function respondToOffer(accepted) {
+            if (!state.incomingOffer) return;
+            const offer = state.incomingOffer;
+            state.incomingOffer = null;
+
+            broadcastP2P('ORDER_RESPONSE', {
+                orderId: offer.id,
+                driverId: peerId,
+                driverName: state.user.name,
+                driverCar: state.user.car,
+                accepted
+            });
+
+            if (accepted) {
+                state.activeOrder = { ...offer, status: 'accepted' };
+                showToast('Вы приняли P2P-заказ! Доступен чат с пассажиром.', 'success');
+            } else {
+                showToast('Заказ отклонен и передан следующему водителю', 'info');
+            }
+            renderDriverUI();
+        }
+
+        function completeDriverJob() {
+            if (!state.activeOrder) return;
+            const orderId = state.activeOrder.id;
+            const earned = state.activeOrder.price;
+            broadcastP2P('ORDER_COMPLETE', { orderId });
+            state.activeOrder = null;
+            state.chatHistory = [];
+            toggleChatModal(false);
+            renderDriverUI();
+            showToast(`Заказ завершен! Получено ${earned}`, 'success');
+        }
+
+        /**
+         * 7. P2P ЧАТ В РЕАЛЬНОМ ВРЕМЕНИ И СИСТЕМА РЕЙТИНГОВ
+         */
+        function toggleChatModal(show) {
+            const modal = document.getElementById('chat-modal');
+            if (show) {
+                modal.classList.remove('hidden');
+                state.unreadChatCount = 0;
+                updateChatUnreadBadges();
+                renderChatMessages();
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        function updateChatUnreadBadges() {
+            ['passenger-chat-unread', 'driver-chat-unread'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                if (state.unreadChatCount > 0) {
+                    el.textContent = state.unreadChatCount;
+                    el.classList.remove('hidden');
+                } else {
+                    el.classList.add('hidden');
+                }
+            });
+        }
+
+        function sendChatMessage(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text || !state.activeOrder) return;
+
+            state.chatHistory.push({
+                sender: state.user.name,
+                text,
+                isMe: true,
+                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            });
+
+            broadcastP2P('CHAT_MSG', {
+                orderId: state.activeOrder.id,
+                senderName: state.user.name,
+                text
+            });
+
+            input.value = '';
+            renderChatMessages();
+        }
+
+        function renderChatMessages() {
+            const box = document.getElementById('chat-messages');
+            box.innerHTML = `<div class="text-center text-[11px] text-gray-400 my-1">Прямой P2P-чат поездки</div>` + 
+                state.chatHistory.map(m => `
+                    <div class="flex flex-col ${m.isMe ? 'items-end' : 'items-start'}">
+                        <div class="max-w-[80%] px-3.5 py-2 rounded-2xl text-xs sm:text-sm ${m.isMe ? 'bg-gray-900 text-white rounded-br-sm' : 'bg-white/90 text-gray-900 border border-gray-200/70 rounded-bl-sm'}">
+                            ${m.text}
+                        </div>
+                        <span class="text-[10px] text-gray-400 mt-0.5 px-1">${m.sender} • ${m.time}</span>
+                    </div>
+                `).join('');
+            box.scrollTop = box.scrollHeight;
+        }
+
+        // Окно оценки водителя после завершения поездки
+        function openRatingModal(driverName) {
+            state.ratingTargetDriver = driverName;
+            state.selectedStars = 5;
+            document.getElementById('rating-driver-label').textContent = `Как прошла поездка с водителем ${driverName}?`;
+            document.getElementById('rating-comment-input').value = '';
+            setRatingStars(5);
+            document.getElementById('rating-modal').classList.remove('hidden');
+        }
+
+        function setRatingStars(count) {
+            state.selectedStars = count;
+            document.querySelectorAll('.star-btn').forEach((btn, idx) => {
+                btn.className = idx < count 
+                    ? 'star-btn text-3xl text-amber-400 transition hover:scale-110' 
+                    : 'star-btn text-3xl text-gray-300 transition hover:scale-110';
+            });
+        }
+
+        function submitDriverRating() {
+            if (state.ratingTargetDriver) {
+                const comment = document.getElementById('rating-comment-input').value.trim();
+                saveDriverRatingToDB(state.ratingTargetDriver, state.selectedStars, comment, state.user.name);
+                showToast(`Спасибо! Отзыв для ${state.ratingTargetDriver} опубликован в P2P-сети`, 'success');
+            }
+            document.getElementById('rating-modal').classList.add('hidden');
+            updatePeersUI();
+        }
+
+        /**
+         * 8. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ МАРШРУТОВ ТАМБОВА
+         */
+        function populateLocationSelects() {
+            const pickupSel = document.getElementById('pickup-select');
+            const dropoffSel = document.getElementById('dropoff-select');
+            pickupSel.innerHTML = '';
+            dropoffSel.innerHTML = '';
+
+            TAMBOV_LOCATIONS.forEach((loc, index) => {
+                const opt1 = new Option(loc.name, loc.id);
+                const opt2 = new Option(loc.name, loc.id);
+                if (index === 0) opt1.selected = true;
+                if (index === 2) opt2.selected = true;
+                pickupSel.add(opt1);
+                dropoffSel.add(opt2);
+            });
+        }
+
+        function addCustomOptionToSelect(selectId, label) {
+            const sel = document.getElementById(selectId);
+            const opt = new Option(label, 'custom_' + Date.now());
+            opt.selected = true;
+            sel.add(opt);
+        }
+
+        function setMapClickTarget(target) {
+            state.mapClickTarget = target;
+            showToast(target === 'pickup' ? 'Кликните по 3D-карте Тамбова для вашей геометки' : 'Кликните по 3D-карте, куда едем', 'info');
+        }
+
+        function updatePickupFromSelect() {
+            const found = TAMBOV_LOCATIONS.find(l => l.id === document.getElementById('pickup-select').value);
+            if (found) {
+                state.pickup = { name: found.name, x: found.x, y: found.y };
+                updateRouteSummary();
+                updatePeersUI();
+            }
+        }
+
+        function updateDropoffFromSelect() {
+            const found = TAMBOV_LOCATIONS.find(l => l.id === document.getElementById('dropoff-select').value);
+            if (found) {
+                state.dropoff = { name: found.name, x: found.x, y: found.y };
+                updateRouteSummary();
+            }
+        }
+
+        function setServiceMode(mode) {
+            state.serviceMode = mode;
+            const rideBtn = document.getElementById('mode-ride-btn');
+            const delivBtn = document.getElementById('mode-delivery-btn');
+            const noteBox = document.getElementById('delivery-note-box');
+            const btnText = document.getElementById('order-btn-text');
+            const icon = document.getElementById('summary-icon');
+
+            if (mode === 'ride') {
+                rideBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white text-gray-900 shadow-sm transition';
+                delivBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-medium text-gray-600 hover:text-gray-900 transition';
+                noteBox.classList.add('hidden');
+                btnText.textContent = 'Найти водителя через P2P';
+                icon.className = 'ph-fill ph-car text-xl';
+            } else {
+                delivBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white text-gray-900 shadow-sm transition';
+                rideBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-medium text-gray-600 hover:text-gray-900 transition';
+                noteBox.classList.remove('hidden');
+                btnText.textContent = 'Отправить P2P доставку';
+                icon.className = 'ph-fill ph-package text-xl';
+            }
+            updateRouteSummary();
+        }
+
+        function updateRouteSummary() {
+            const distUnits = Math.hypot(state.dropoff.x - state.pickup.x, state.dropoff.y - state.pickup.y);
+            const distKm = Math.max(0.8, distUnits / 130);
+            const mins = Math.max(3, Math.round(distKm * 2.3));
+            const base = state.serviceMode === 'ride' ? 110 : 140;
+            const price = Math.round(base + distKm * 22);
+
+            document.getElementById('summary-title').textContent = state.serviceMode === 'ride' ? 'SapSap P2P Поездка' : 'P2P Экспресс-доставка';
+            document.getElementById('summary-details').textContent = `Расстояние: ~${distKm.toFixed(1)} км • ${mins} мин`;
+            document.getElementById('summary-price').textContent = `${price} ₽`;
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const icons = {
+                info: '<i class="ph-fill ph-info text-blue-600 text-lg"></i>',
+                success: '<i class="ph-fill ph-check-circle text-emerald-600 text-lg"></i>',
+                warning: '<i class="ph-fill ph-warning-circle text-amber-500 text-lg"></i>'
+            };
+            toast.className = 'liquid-glass px-4 py-3 rounded-2xl flex items-center gap-3 text-xs sm:text-sm font-medium text-gray-900 shadow-lg transform transition-all duration-300 translate-y-[-10px] opacity-0';
+            toast.innerHTML = `${icons[type] || icons.info} <span>${message}</span>`;
+            container.appendChild(toast);
+            requestAnimationFrame(() => toast.classList.remove('translate-y-[-10px]', 'opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-[-10px]');
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+    </script>
+</body>
+</html>
